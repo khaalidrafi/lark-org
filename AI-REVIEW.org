@@ -45,3 +45,25 @@ converters with the transport seam stubbed; no network anywhere.
   string and the :json-false truthiness trap.
 - Disclosed limits in README (no unread model yet — the
   read-marker unit is queued on the Owner's word).
+
+* 2026-12-11 review pass (Task E: review + Android support)
+
+- BUG FIXED -- history pagination: `lark-org--history-items' read
+  `page_token' out of each answer but never sent it back, so every
+  loop iteration re-fetched page 1.  With `lark-org-max-pages' > 1
+  the chat view showed the first page repeated instead of older
+  history (the ERT suite stubs `lark-org-history-function', so the
+  loop itself was never exercised -- two new ERTs now pin it:
+  full pagination with tokens in the 2nd and 3rd queries, and an
+  early `has_more' stop).
+- Android support: `lark-org-cli--termux-prefix' now also accepts a
+  $PREFIX with a bin/ on an android Emacs without TERMUX_VERSION --
+  the org.gnu.emacs apps (Emacshell, Khalidmacs) set only PREFIX, so
+  `lark-org-cli-install' previously fell back to ~/.local/bin there.
+- The Khalidmacs Android app now bundles lark-cli in its pack and
+  installs it into $PREFIX/bin on first boot (khaalidrafi/
+  khalidmacs-android, 2026-12-11) -- this repo's installer stays the
+  fallback for non-arm64 devices.
+- Gate note: `make compile' + `make test' could NOT run locally (no
+  Emacs in the seat's sandbox); CI (emacs 31.1) is the gate for this
+  push -- the two new ERTs and the byte-compile run there.

@@ -480,11 +480,17 @@ is stubbed one level up (standard section 9.9)."
 (declare-function term-char-mode "term" ())
 
 (defun lark-org-cli--termux-prefix ()
-  "Return the Termux PREFIX, or nil outside Termux."
+  "Return the Termux-style PREFIX, or nil outside one.
+Termux proper sets TERMUX_VERSION; the org.gnu.emacs Android apps
+(Emacshell, Khalidmacs) set only PREFIX and system-type `android' --
+on an android Emacs, a PREFIX with a bin/ directory counts too, so
+`lark-org-cli-install' lands in the app's $PREFIX/bin instead of
+~/.local/bin (2026-12-11 Android review)."
   (let ((prefix (getenv "PREFIX")))
-    (and (getenv "TERMUX_VERSION")
-         (stringp prefix) (not (string-empty-p prefix))
+    (and (stringp prefix) (not (string-empty-p prefix))
          (file-directory-p (expand-file-name "bin" prefix))
+         (or (getenv "TERMUX_VERSION")
+             (eq system-type 'android))
          prefix)))
 
 (defun lark-org-cli--install-dir ()
@@ -1095,23 +1101,31 @@ reality, not fixture."
         (t "im")))
 
 (defun lark-org--history-items (chat-id)
-  "Return up to `lark-org-max-pages' pages of history for CHAT-ID."
+  "Return up to `lark-org-max-pages' pages of history for CHAT-ID.
+The page TOKEN of each page rides into the next request -- the old
+body read `page_token' out of the answer but never sent it back, so
+every loop iteration re-fetched page 1 and `lark-org-max-pages' >
+1 duplicated the first page (caught in the 2026-12-11 review)."
   (catch 'done
-    (let ((out nil))
+    (let ((out nil)
+          (token nil))
       (dotimes (_ lark-org-max-pages)
-        (let* ((q (list (cons "container_id_type" "chat")
-                        (cons "container_id" chat-id)
-                        (cons "sort_type" "ByCreateTimeAsc")
-                        (cons "page_size" lark-org-page-size)))
+        (let* ((q (append (list (cons "container_id_type" "chat")
+                                (cons "container_id" chat-id)
+                                (cons "sort_type" "ByCreateTimeAsc")
+                                (cons "page_size" lark-org-page-size))
+                          (when (and (stringp token) (not (equal token "")))
+                            (list (cons "page_token" token)))))
                (data (alist-get 'data
                                 (lark-org--api-call
                                  "GET" "im/v1/messages" q
                                  nil 'authed)))
-               (token (alist-get 'page_token data)))
+               (next (lark-org--s (alist-get 'page_token data))))
           (setq out (append out (alist-get 'items data)))
           (unless (and (lark-org--truthy (alist-get 'has_more data))
-                       (stringp token) (not (equal token "")))
-            (throw 'done out))))
+                       (stringp next) (not (equal next "")))
+            (throw 'done out))
+          (setq token next)))
       out)))
 
 (defun lark-org--live-view-1 (chat-id)

@@ -1068,5 +1068,56 @@ fetch and nothing to fake."
   (let ((lark-org-demo nil))
     (should-error (lark-org--live-view nil))))
 
+(ert-deftest lark-org-tests-history-items-paginates ()
+  "Every page after the first rides the page_token into the query.
+The pre-2026-12-11 body dropped the token, so every iteration
+re-fetched page 1: with max-pages 3 the view showed page 1 twice."
+  (let* ((queries nil)
+         (pages `(((has_more . t) (page_token . "tok-2")
+                   (items ,(lark-org-tests--history-item
+                            "om_a" 3000 "one")))
+                  ((has_more . t) (page_token . "tok-3")
+                   (items ,(lark-org-tests--history-item
+                            "om_b" 2000 "two")))
+                  ((has_more)
+                   (items ,(lark-org-tests--history-item
+                            "om_c" 1000 "three")))))
+         (lark-org-max-pages 3))
+    (cl-letf (((symbol-function 'lark-org--api-call)
+               (lambda (_method _path query &rest _)
+                 (push query queries)
+                 (let ((page (pop pages)))
+                   (should page)             ; more calls than pages = bug
+                   `((data . ,page))))))
+      (let ((items (lark-org--history-items "oc_1")))
+        ;; page 1 + page 2 + page 3, no duplicates, in order.
+        (should (equal (mapcar (lambda (i) (cdr (assq 'message_id i))) items)
+                       '("om_a" "om_b" "om_c")))
+        ;; three fetches, and the 2nd and 3rd carried the tokens.
+        ;; NOTE: query pairs carry STRING keys (the same alist the
+        ;; routes json-encode), so assoc, not assq.
+        (should (= (length queries) 3))
+        (should (null (cdr (assoc "page_token" (nth 2 queries)))))
+        (should (equal (cdr (assoc "page_token" (nth 1 queries))) "tok-2"))
+        (should (equal (cdr (assoc "page_token" (nth 0 queries))) "tok-3"))))))
+
+(ert-deftest lark-org-tests-history-items-stops-early ()
+  "has_more nil stops the pagination before `lark-org-max-pages'."
+  (let* ((queries nil)
+         (pages `(((has_more)
+                   (items ,(lark-org-tests--history-item
+                            "om_a" 3000 "only")))))
+         (lark-org-max-pages 3))
+    (cl-letf (((symbol-function 'lark-org--api-call)
+               (lambda (_method _path query &rest _)
+                 (push query queries)
+                 (let ((page (pop pages)))
+                   (should page)
+                   `((data . ,page))))))
+      (should (equal (mapcar (lambda (i) (cdr (assq 'message_id i)))
+                             (lark-org--history-items "oc_1"))
+                     '("om_a")))
+      (should (= (length queries) 1)))))
+
 (provide 'lark-org-tests)
 ;;; lark-org-tests.el ends here
